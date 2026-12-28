@@ -33,9 +33,11 @@ def main(path: str) -> int:
         p95 = quantiles(values, n=20)[-1]
         good = p95 <= MAX_P95_MS and errors[label] / len(values) <= MAX_ERROR_RATE
         broken |= not good
-        lines.append(f"| {label} | {len(values)} | {errors[label]} | {median(values):.0f} ms | {p95:.0f} ms | {'✅' if good else '❌'} |")
+        mark = "✅" if good else "❌"
+        lines.append(f"| {label} | {len(values)} | {errors[label]} | {median(values):.0f} ms | {p95:.0f} ms | {mark} |")
     seconds = (max(starts) - min(starts)) / 1000
-    lines += ["", f"{total / seconds:.0f} requests per second. Limits: 95% within {MAX_P95_MS} ms, at most {MAX_ERROR_RATE:.0%} errors."]
+    lines += ["", f"{total / seconds:.0f} requests per second."]
+    lines += [f"Limits: 95% within {MAX_P95_MS} ms, at most {MAX_ERROR_RATE:.0%} errors."]
 
     text = "\n".join(lines) + "\n"
     print(text)
