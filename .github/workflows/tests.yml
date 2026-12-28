@@ -73,8 +73,8 @@ jobs:
         run: |
           mkdir -p ~/jmeter && cd ~/jmeter
           if [ ! -d $JMETER ]; then
-            curl -sSfO https://archive.apache.org/dist/jmeter/binaries/$JMETER.tgz
-            curl -sSf https://archive.apache.org/dist/jmeter/binaries/$JMETER.tgz.sha512 | sha512sum --check
+            curl -sSfO https://dlcdn.apache.org/jmeter/binaries/$JMETER.tgz || curl -sSfO https://archive.apache.org/dist/jmeter/binaries/$JMETER.tgz
+            curl -sSf https://downloads.apache.org/jmeter/binaries/$JMETER.tgz.sha512 | sha512sum --check
             tar -xzf $JMETER.tgz && rm $JMETER.tgz
           fi
       - name: Wait for the API
