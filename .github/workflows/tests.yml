@@ -80,7 +80,7 @@ jobs:
       - name: Wait for the API
         run: curl --retry 30 --retry-delay 1 --retry-all-errors -sS $BASE_URL/ping
       - name: 25 users for 40 seconds
-        run: ~/jmeter/$JMETER/bin/jmeter -n -t jmeter/booking-load.jmx -l results.jtl -e -o site/load -Jusers=25 -Jseconds=40
+        run: mkdir -p site && ~/jmeter/$JMETER/bin/jmeter -n -t jmeter/booking-load.jmx -l results.jtl -e -o site/load -Jusers=25 -Jseconds=40
       - run: python3 scripts/check_load.py results.jtl
       - uses: actions/upload-artifact@v5
         if: ${{ !cancelled() }}
