@@ -39,7 +39,7 @@ jobs:
       - run: pytest -v --junitxml=site/junit.xml --html=site/api/index.html --self-contained-html
       - run: python scripts/badge.py site/junit.xml site/badge.json
         if: ${{ !cancelled() }}
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with: { name: site-api, path: site }
 
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: 21 }
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with: { path: '~/jmeter', key: 'jmeter-${{ env.JMETER }}' }
       - name: Install JMeter
         run: |
@@ -82,7 +82,7 @@ jobs:
       - name: 25 users for 40 seconds
         run: mkdir -p site && ~/jmeter/$JMETER/bin/jmeter -n -t jmeter/booking-load.jmx -l results.jtl -e -o site/load -Jusers=25 -Jseconds=40
       - run: python3 scripts/check_load.py results.jtl
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with: { name: site-load, path: site }
 
@@ -97,13 +97,20 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.pages.outputs.page_url }}
+      url: ${{ steps.pages.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with: { path: site, pattern: site-*, merge-multiple: true }
       - run: cp docs/index.html site/
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         with: { path: site }
       - id: pages
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+      # GitHub does not always find the uploaded report at once. Wait and try one more time.
+      - if: steps.pages.outcome == 'failure'
+        run: sleep 45
+      - id: retry
+        if: steps.pages.outcome == 'failure'
+        uses: actions/deploy-pages@v5
