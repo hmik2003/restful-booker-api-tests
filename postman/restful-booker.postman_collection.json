@@ -1,0 +1,97 @@
+{
+  "info": {
+    "name": "Restful Booker: one booking from start to finish",
+    "description": "Run the requests from top to bottom. Each one checks its answer and hands the booking number to the next.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    { "listen": "test", "script": { "type": "text/javascript", "exec": [
+      "pm.test('Answers within 2 seconds', () => pm.expect(pm.response.responseTime).to.be.below(2000))"
+    ] } }
+  ],
+  "item": [
+    {
+      "name": "1. The API is up",
+      "request": { "method": "GET", "url": "{{baseUrl}}/ping" },
+      "event": [ { "listen": "test", "script": { "exec": [
+        "pm.test('The API answers', () => pm.expect(pm.response.code).to.be.oneOf([200, 201]))"
+      ] } } ]
+    },
+    {
+      "name": "2. Sign in as admin",
+      "request": {
+        "method": "POST", "url": "{{baseUrl}}/auth",
+        "header": [ { "key": "Content-Type", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"username\": \"{{username}}\",\n  \"password\": \"{{password}}\"\n}" }
+      },
+      "event": [ { "listen": "test", "script": { "exec": [
+        "pm.test('There is a token', () => pm.expect(pm.response.json().token).to.be.a('string').and.not.empty)",
+        "pm.collectionVariables.set('token', pm.response.json().token)"
+      ] } } ]
+    },
+    {
+      "name": "3. Create a booking",
+      "request": {
+        "method": "POST", "url": "{{baseUrl}}/booking",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{\n  \"firstname\": \"Ayesha\",\n  \"lastname\": \"{{lastname}}\",\n  \"totalprice\": 240,\n  \"depositpaid\": true,\n  \"bookingdates\": { \"checkin\": \"2027-03-10\", \"checkout\": \"2027-03-14\" },\n  \"additionalneeds\": \"Breakfast\"\n}" }
+      },
+      "event": [
+        { "listen": "prerequest", "script": { "exec": [ "pm.collectionVariables.set('lastname', 'Khan-' + Date.now())" ] } },
+        { "listen": "test", "script": { "exec": [
+          "const body = pm.response.json()",
+          "pm.test('Status is 200', () => pm.response.to.have.status(200))",
+          "pm.test('The booking has a number', () => pm.expect(body.bookingid).to.be.a('number'))",
+          "pm.test('The booking is what was sent', () => pm.expect(body.booking).to.deep.equal(JSON.parse(pm.variables.replaceIn(pm.request.body.raw))))",
+          "pm.collectionVariables.set('bookingId', body.bookingid)"
+        ] } }
+      ]
+    },
+    {
+      "name": "4. Find it by last name",
+      "request": { "method": "GET", "url": { "raw": "{{baseUrl}}/booking?lastname={{lastname}}", "host": [ "{{baseUrl}}" ], "path": [ "booking" ], "query": [ { "key": "lastname", "value": "{{lastname}}" } ] } },
+      "event": [ { "listen": "test", "script": { "exec": [
+        "pm.test('Only this booking is found', () => pm.expect(pm.response.json()).to.deep.equal([{ bookingid: Number(pm.collectionVariables.get('bookingId')) }]))"
+      ] } } ]
+    },
+    {
+      "name": "5. A stranger cannot change it",
+      "request": {
+        "method": "PATCH", "url": "{{baseUrl}}/booking/{{bookingId}}",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" } ],
+        "body": { "mode": "raw", "raw": "{ \"totalprice\": 1 }" }
+      },
+      "event": [ { "listen": "test", "script": { "exec": [ "pm.test('Refused with 403', () => pm.response.to.have.status(403))" ] } } ]
+    },
+    {
+      "name": "6. The admin changes the price",
+      "request": {
+        "method": "PATCH", "url": "{{baseUrl}}/booking/{{bookingId}}",
+        "header": [ { "key": "Content-Type", "value": "application/json" }, { "key": "Accept", "value": "application/json" }, { "key": "Cookie", "value": "token={{token}}" } ],
+        "body": { "mode": "raw", "raw": "{ \"totalprice\": 310 }" }
+      },
+      "event": [ { "listen": "test", "script": { "exec": [
+        "pm.test('The price is new', () => pm.expect(pm.response.json().totalprice).to.equal(310))",
+        "pm.test('Everything else is the same', () => pm.expect(pm.response.json()).to.include({ firstname: 'Ayesha', depositpaid: true, additionalneeds: 'Breakfast' }))"
+      ] } } ]
+    },
+    {
+      "name": "7. The admin deletes it",
+      "request": { "method": "DELETE", "url": "{{baseUrl}}/booking/{{bookingId}}", "header": [ { "key": "Cookie", "value": "token={{token}}" } ] },
+      "event": [ { "listen": "test", "script": { "exec": [ "pm.test('Accepted', () => pm.response.to.be.success)" ] } } ]
+    },
+    {
+      "name": "8. It is gone",
+      "request": { "method": "GET", "url": "{{baseUrl}}/booking/{{bookingId}}", "header": [ { "key": "Accept", "value": "application/json" } ] },
+      "event": [ { "listen": "test", "script": { "exec": [ "pm.test('Status is 404', () => pm.response.to.have.status(404))" ] } } ]
+    }
+  ],
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:3001" },
+    { "key": "username", "value": "admin" },
+    { "key": "password", "value": "password123" },
+    { "key": "token", "value": "" },
+    { "key": "lastname", "value": "" },
+    { "key": "bookingId", "value": "" }
+  ]
+}

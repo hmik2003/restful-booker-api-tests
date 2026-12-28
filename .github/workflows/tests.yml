@@ -1,0 +1,109 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '20 3 * * *' # every day at 08:20 in Islamabad
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BASE_URL: http://localhost:3001
+
+jobs:
+  api:
+    name: API tests (Pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: &booking-api
+      booker:
+        # A fixed version, so a change in the API never surprises the tests
+        image: mwinteringham/restfulbooker@sha256:a87ae093264caf64cad2557256921cbdb1fec466d6356b5e140e3f060b904f04
+        ports: ['3001:3001']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with: { python-version: '3.13', cache: pip }
+      - run: pip install -r requirements.txt
+      - run: ruff check . && ruff format --check .
+      - name: Wait for the API
+        run: curl --retry 30 --retry-delay 1 --retry-all-errors -sS $BASE_URL/ping
+      - run: pytest -v --junitxml=site/junit.xml --html=site/api/index.html --self-contained-html
+      - run: python scripts/badge.py site/junit.xml site/badge.json
+        if: ${{ !cancelled() }}
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with: { name: site-api, path: site }
+
+  postman:
+    name: Booking journey (Postman)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: *booking-api
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Wait for the API
+        run: curl --retry 30 --retry-delay 1 --retry-all-errors -sS $BASE_URL/ping
+      - run: npx --yes newman@6.2.3 run postman/restful-booker.postman_collection.json --env-var baseUrl=$BASE_URL
+
+  load:
+    name: Load test (JMeter)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services: *booking-api
+    env:
+      JMETER: apache-jmeter-5.6.3
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with: { path: '~/jmeter', key: 'jmeter-${{ env.JMETER }}' }
+      - name: Install JMeter
+        run: |
+          mkdir -p ~/jmeter && cd ~/jmeter
+          if [ ! -d $JMETER ]; then
+            curl -sSfO https://archive.apache.org/dist/jmeter/binaries/$JMETER.tgz
+            curl -sSf https://archive.apache.org/dist/jmeter/binaries/$JMETER.tgz.sha512 | sha512sum --check
+            tar -xzf $JMETER.tgz && rm $JMETER.tgz
+          fi
+      - name: Wait for the API
+        run: curl --retry 30 --retry-delay 1 --retry-all-errors -sS $BASE_URL/ping
+      - name: 25 users for 40 seconds
+        run: ~/jmeter/$JMETER/bin/jmeter -n -t jmeter/booking-load.jmx -l results.jtl -e -o site/load -Jusers=25 -Jseconds=40
+      - run: python3 scripts/check_load.py results.jtl
+      - uses: actions/upload-artifact@v5
+        if: ${{ !cancelled() }}
+        with: { name: site-load, path: site }
+
+  report:
+    name: Publish reports
+    needs: [api, postman, load]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with: { path: site, pattern: site-*, merge-multiple: true }
+      - run: cp docs/index.html site/
+      - uses: actions/upload-pages-artifact@v4
+        with: { path: site }
+      - id: pages
+        uses: actions/deploy-pages@v4
